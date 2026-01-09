@@ -1,0 +1,17 @@
+Sottoscrizione: Test_OpenAIGPT3
+
+ID Sottoscrizione: eea74073-7e7b-446c-b3c7-d554294feeb2
+
+Resource Group: AZ00040-ts-we-rgp
+
+Nome Function 1: AZ00040-genaitest-funapp-apis
+
+Runtime Stack: Python 3.12
+
+
+
+
+
+
+
+

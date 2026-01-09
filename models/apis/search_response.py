@@ -1,0 +1,2 @@
+class SearchResponse():
+    result : any

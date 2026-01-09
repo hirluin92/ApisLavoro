@@ -1,0 +1,6 @@
+# Proteggi i file di configurazione locale durante i merge
+local.settings.json merge=ours
+host.json merge=union
+
+
+

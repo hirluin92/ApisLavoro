@@ -1,0 +1,63 @@
+name: $(Date:yyyyMMdd)$(rev:.r)
+
+variables:
+- group: AZ00040_funapp-apis-TEST
+
+trigger:
+ batch: true
+ branches:
+   include:
+     - develop
+ paths:
+   exclude:
+     - devops/*
+
+resources:
+  repositories:
+  - repository: CommonTemplates
+    type: git
+    endpoint: common-template-service-connection
+    name: GestioneCicloDiVitaSw/CommonTemplatesYaml
+    ref: 'refs/heads/develop'
+
+stages: 
+- template: build-stages/frontend/2.0/pyhton-build-stages-fe.yaml@CommonTemplates
+  parameters:
+    commonVariableGroup: AZ00040_funapp-apis-TEST
+    linuxPoolName: linuxpoolcontainersvil
+    zipArtifacts: true
+    installDependencies: true
+    pythonVersion: "3.12"
+    enableAdditionalCopy: true
+    additionalSourceFolderToCopy: $(build.SourcesDirectory)
+    additionalTargetFolder: $(build.artifactstagingdirectory)
+    additionalFileContentToCopy: |
+      **
+      !**/.vscode/**
+      !**/.git/**
+      !**/.gitignore
+      !**/.funcignore
+      !**/.scannerwork/**
+      !**/.sqAnalysis/**
+      !**/SonarQubeBuildSummary.md
+      !**/tests/**
+      !**coverage
+      !**/devops/**
+      !**/venv/**
+      !**/test_handler.sh
+      !**/pytest.ini
+      !**/requirements-test.txt
+      !**/user_script.sh
+    sonarScannerExtraProperties: |
+        sonar.sources=$(System.DefaultWorkingDirectory)
+        sonar.projectBaseDir=$(System.DefaultWorkingDirectory)/
+        sonar.coverageReportPaths=$(System.DefaultWorkingDirectory)/publish/SonarQube.xml
+
+
+- template: release-stages/azure/release-stages.yaml@CommonTemplates
+  parameters:
+    commonVariableGroup: AZ00040_funapp-apis-TEST
+    winAgentName: AZUBUILDER-P01
+    runtimeStack: 'PYTHON|3.12'
+    deploymentMethod: 'runFromPackage'
+    appServiceType: 'functionAppLinux' # possibili valori sono - 'webApp' 'webAppLinux' 'functionApp' 'functionAppLinux' 'functionAppContainer'

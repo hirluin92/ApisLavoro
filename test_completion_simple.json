@@ -1,0 +1,10 @@
+{
+    "prompt_id": "117FF88D-E403-4A3F-9177-135175099B44",
+    "llm_model_id": "OPENAI",
+    "placeholder_values": {
+        "question": "Qual è la capitale d'Italia?",
+        "context": "[{\"reference\": 1, \"chunk\": \"Roma è la capitale d'Italia.\"}]",
+        "lang": "it"
+    }
+}
+
