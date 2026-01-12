@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from logging import Logger
 from models.apis.completion_request import CompletionRequest
 from models.apis.completion_response import CompletionResponse
+from typing import Optional, Dict
 import re
 
 class CompletionServiceBase(ABC):
@@ -12,7 +13,7 @@ class CompletionServiceBase(ABC):
         raise NotImplementedError()
     
     @abstractmethod
-    async def a_execute(self, request: CompletionRequest, logger: Logger, secret: str) -> CompletionResponse:
+    async def a_execute(self, request: CompletionRequest, logger: Logger, secret: str, config: Optional[Dict[str, Optional[str]]] = None) -> CompletionResponse:
         pass
     
     def extract_sections(self, content):

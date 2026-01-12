@@ -1,6 +1,6 @@
 from functools import cache
 import json
-from typing import Tuple, Any, Optional
+from typing import Tuple, Any, Optional, Dict
 from logics.completion_service_base import CompletionServiceBase
 from models.apis.completion_request import CompletionRequest
 from models.apis.completion_response import CompletionResponse
@@ -195,7 +195,7 @@ class CompletionServiceMistralAI(CompletionServiceBase):
             validation_messages=[]
         )
     
-    async def a_execute(self, request: CompletionRequest, logger: Logger, secret: str) -> CompletionResponse:
+    async def a_execute(self, request: CompletionRequest, logger: Logger, secret: str, config: Optional[Dict[str, Optional[str]]] = None) -> CompletionResponse:
         
         # Lettura parametri di configurazione
         mistral_settings = MistralAISettings()
@@ -224,9 +224,20 @@ class CompletionServiceMistralAI(CompletionServiceBase):
             temperature = getattr(prompt_data.model_parameters, 'temperature', mistral_settings.temperature)
             max_tokens = getattr(prompt_data.model_parameters, 'max_length', mistral_settings.tokens)
         
+        # Determina model con priorità: secretmap.json > env variable
+        # Nota: MistralAI non supporta header deployment-model come OpenAI
+        model = mistral_settings.model
+        model_source = "environment variable"
+        
+        if config and config.get("model"):
+            model = config["model"]
+            model_source = "secretmap.json"
+        
+        logger.info(f"🤖 Using MistralAI model: {model} (from {model_source})")
+        
         llm = get_completion_client(
             mistral_settings.endpoint,
-            mistral_settings.model,
+            model,
             secret,
             temperature,
             max_tokens
@@ -261,6 +272,14 @@ class CompletionServiceMistralAI(CompletionServiceBase):
             response.answer = json_data
         except json.JSONDecodeError:
             response.answer = {"text": json.dumps(result.content)}
+        
+        # Aggiungi informazioni sul model utilizzato (MistralAI non ha api_version)
+        response.model_info = {
+            "model": model,
+            "model_source": model_source,
+            "endpoint": mistral_settings.endpoint,
+            "provider": "MistralAI"
+        }
         
         return response
         

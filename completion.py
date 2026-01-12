@@ -6,7 +6,7 @@ from models.apis.completion_request import CompletionRequest
 from services.logging import LoggerBuilder
 import azure.functions as func 
 from costants import event_type as event_types
-from utils.secret_key_manager import a_get_secret_key
+from utils.secret_key_manager import a_get_secret_key, a_get_config_for_source
 from exceptions.custom_validation_error import CustomValidationError
 from exceptions.jinja2_rendering_error import Jinja2RenderingError
 
@@ -33,18 +33,48 @@ async def a_completion(req: func.HttpRequest, context: func.Context) -> func.Htt
             if deployment_model_header:
                 logger.info(f"📌 Deployment model from header: {deployment_model_header}")
             
-            # Recupero secret da Key Vault (con fallback per test locali)
+            # Recupero configurazione completa da Key Vault (con fallback per test locali)
+            config = None
             try:
-                secret = await a_get_secret_key(caller_service)
+                logger.info(f"🔍 Attempting to retrieve config for caller-service: {caller_service}")
+                config = await a_get_config_for_source(caller_service)
+                
+                # Se il secret è None (Key Vault fallito), usa fallback locale MA mantieni model/version dal JSON
+                if not config.get("secret"):
+                    import os
+                    openai_key = os.getenv("AZURE_OPENAI_COMPLETION_KEY") or os.getenv("AZURE_OPENAI_KEY")
+                    if openai_key:
+                        logger.warning(f"⚠️ Key Vault failed, using local OpenAI key from environment variables")
+                        if config.get("model") or config.get("api_version"):
+                            logger.info(f"✅ But using model/version from secretmap.json: model={config.get('model')}, version={config.get('api_version')}")
+                        config["secret"] = openai_key
+                    else:
+                        raise ValueError("Key Vault failed and no local OpenAI key available")
+                
+                secret = config["secret"]
+                
+                # Log dei parametri recuperati dal secretmap.json
+                if config.get("model"):
+                    logger.info(f"📦 Model from secretmap.json: {config['model']}")
+                else:
+                    logger.warning(f"⚠️ No 'model' found in secretmap.json for '{caller_service}', will use environment variable")
+                    
+                if config.get("api_version"):
+                    logger.info(f"📦 API Version from secretmap.json: {config['api_version']} (campo 'version' o 'api_version')")
+                else:
+                    logger.warning(f"⚠️ No 'version'/'api_version' found in secretmap.json for '{caller_service}', will use environment variable")
+                    
             except Exception as kv_error:
-                # Fallback per test locali: usa la chiave OpenAI direttamente se disponibile
+                # Fallback completo: source_identifier non trovato nel JSON
+                logger.error(f"❌ Failed to retrieve config from secretmap.json for '{caller_service}': {type(kv_error).__name__}: {kv_error}")
                 import os
                 openai_key = os.getenv("AZURE_OPENAI_COMPLETION_KEY") or os.getenv("AZURE_OPENAI_KEY")
                 if openai_key:
-                    logger.warning(f"Key Vault failed ({type(kv_error).__name__}: {kv_error}), using local OpenAI key from environment variables")
+                    logger.warning(f"⚠️ Using local OpenAI key from environment variables (model/version will be from env vars)")
                     secret = openai_key
+                    config = {"secret": secret, "model": None, "api_version": None}
                 else:
-                    logger.exception(f"a_get_secret_key failed: {type(kv_error).__name__}: {kv_error}")
+                    logger.exception(f"a_get_config_for_source failed: {type(kv_error).__name__}: {kv_error}")
                     problem = Problem(500, "Internal server error", f"Cannot retrieve secret key: {str(kv_error)}. For local testing, set AZURE_OPENAI_COMPLETION_KEY in local.settings.json", None, None)
                     return func.HttpResponse(json.dumps(problem.to_dict()),
                                             status_code=500,
@@ -105,7 +135,8 @@ async def a_completion(req: func.HttpRequest, context: func.Context) -> func.Htt
             
             service = CompletionServiceFactory.get_instance(request.llm_model_id)
             
-            result = await service.a_execute(request, logger, secret = secret)
+            # Passa la config al service (None se fallback locale)
+            result = await service.a_execute(request, logger, secret=secret, config=config)
 
             if result:
                 json_content = json.dumps(result, default=lambda x: x.__dict__, ensure_ascii = False).encode('utf-8')

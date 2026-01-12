@@ -1,6 +1,6 @@
 from functools import cache
 import json
-from typing import Tuple, Any, Optional
+from typing import Tuple, Any, Optional, Dict
 from langchain_openai import AzureChatOpenAI
 from logics.completion_service_base import CompletionServiceBase
 from models.apis.completion_request import CompletionRequest
@@ -202,7 +202,7 @@ class CompletionServiceOpenAI(CompletionServiceBase):
             validation_messages=[]
         )
     
-    async def a_execute(self, request: CompletionRequest, logger: Logger, secret: str) -> CompletionResponse:
+    async def a_execute(self, request: CompletionRequest, logger: Logger, secret: str, config: Optional[Dict[str, Optional[str]]] = None) -> CompletionResponse:
         
         # Lettura parametri di configurazione
         openai_settings = OpenAISettings()
@@ -231,14 +231,38 @@ class CompletionServiceOpenAI(CompletionServiceBase):
             temperature = getattr(prompt_data.model_parameters, 'temperature', openai_settings.completion_temperature)
             max_tokens = getattr(prompt_data.model_parameters, 'max_length', openai_settings.completion_tokens)
         
-        # Usa deployment_model dalla richiesta se specificato (via header), altrimenti usa variabile d'ambiente
-        deployment_model = request.deployment_model if request.deployment_model else openai_settings.deployment_model
-        logger.info(f"🤖 Using deployment model: {deployment_model} (from {'header' if request.deployment_model else 'environment variable'})")
+        # Determina deployment_model con priorità: header > secretmap.json > env variable
+        deployment_model = openai_settings.deployment_model
+        model_source = "environment variable"
+        
+        # Priorità 2: secretmap.json (se config presente e ha model)
+        if config and config.get("model"):
+            deployment_model = config["model"]
+            model_source = "secretmap.json"
+        
+        # Priorità 1: header (sovrascrive tutto)
+        if request.deployment_model:
+            deployment_model = request.deployment_model
+            model_source = "header"
+        
+        logger.info(f"🤖 Using deployment model: {deployment_model} (from {model_source})")
+        
+        # Determina api_version con priorità: secretmap.json > env variable
+        api_version = openai_settings.api_version
+        if config and config.get("api_version"):
+            api_version = config["api_version"]
+            logger.info(f"📌 Using API version: {api_version} (from secretmap.json)")
+        
+        # Log dettagliato per debug 404
+        logger.info(f"🔍 DEBUG - Endpoint: {openai_settings.completion_endpoint}")
+        logger.info(f"🔍 DEBUG - Deployment: {deployment_model}")
+        logger.info(f"🔍 DEBUG - API Version: {api_version}")
+        logger.info(f"🔍 DEBUG - Full URL will be: {openai_settings.completion_endpoint}/openai/deployments/{deployment_model}/chat/completions?api-version={api_version}")
         
         llm = get_completion_client(
             openai_settings.completion_endpoint,
             deployment_model,
-            openai_settings.api_version,
+            api_version,
             secret,
             temperature,
             max_tokens
@@ -274,6 +298,19 @@ class CompletionServiceOpenAI(CompletionServiceBase):
             response.answer = json_data
         except json.JSONDecodeError:
             response.answer = {"text": json.dumps(result.content)}
+        
+        # Aggiungi informazioni sul model/version utilizzati
+        api_version_source = "environment variable"
+        if config and config.get("api_version"):
+            api_version_source = "secretmap.json"
+        
+        response.model_info = {
+            "deployment_model": deployment_model,
+            "model_source": model_source,
+            "api_version": api_version,
+            "api_version_source": api_version_source,
+            "endpoint": openai_settings.completion_endpoint
+        }
         
         return response
         
